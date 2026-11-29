@@ -748,9 +748,6 @@ QVariantList StarScoreBarModel::moreMenu() const
         return {
             item("export-band", muse::qtrc("starscore", "Export and Organize… (the twelve keys' sheets)")),
             item("chord-chart", muse::qtrc("starscore", "Edit the iReal Pro chord chart…")),
-#ifdef Q_OS_MACOS
-            item("voice-memos", muse::qtrc("starscore", "Export to Voice Memos")),   // (1.39.0)
-#endif
             item("solo-open-link", muse::qtrc("starscore", "Open the recording's link"), !info.value("link").toString().isEmpty()),
         };
     }
@@ -762,12 +759,10 @@ QVariantList StarScoreBarModel::moreMenu() const
     //  - This part (Mutes, Flugelhorn, minor-major symbols, Add Voice) -> the part score tab's right-click menu and a
     //    section chip's Parts menu; Combine keyboard parts -> the rhythm section chip's menu
     //  - Formatting -> Format › StarScore; Check -> buttons in the Audit panel (and Tools › StarScore checks)
+    //  - Export to Voice Memos -> File › Export to Voice Memos (1.41.2)
     //  - Reference PDFs -> the Reference PDFs panel (a chip in the Audio row opens it); Recordings… -> the Audio row
     QVariantList items {
         item("export-band", muse::qtrc("starscore", "Export and Organize…")),
-#ifdef Q_OS_MACOS
-        item("voice-memos", muse::qtrc("starscore", "Export to Voice Memos")),   // (1.39.0)
-#endif
         item("export-arrangements", muse::qtrc("starscore", "Export arrangements as MuseScore files…"), !starScore()->arrangements().empty()),
         item("chord-chart", muse::qtrc("starscore", "Edit the iReal Pro chord chart…")),
         item("organize", muse::qtrc("starscore", "Run folder organization…")),

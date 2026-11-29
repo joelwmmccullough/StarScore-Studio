@@ -255,6 +255,9 @@ void ProjectActionsController::init()
     dispatcher()->reg(this, "starscore-toggle-deco", [this]() {
         starScoreService()->toggleDeco();
     });
+    dispatcher()->reg(this, "starscore-voice-memos", [this]() {
+        starScoreService()->exportToVoiceMemos();
+    });
     dispatcher()->reg(this, "starscore-apply-styles", [this]() {
         starScoreService()->applyStyles();
     });

@@ -213,6 +213,9 @@ MenuItem* AppMenuModel::makeFileMenu()
         makeSeparator(),
         makeMenuItem("file-convert-to-score"),
         makeMenuItem("file-export"),
+#ifdef Q_OS_MACOS
+        makeMenuItem("starscore-voice-memos"),   // StarScore (1.41.2): moved here from the StarScore panel's "…" menu
+#endif
         makeMenuItem("starscore-export-band"),
         makeMenuItem("starscore-export-arrangements"),
         makeMenuItem("starscore-recordings"),

@@ -239,6 +239,13 @@ const UiActionList ProjectUiActions::m_actions = {
              TranslatableString("action", "StarScore Deco font on/off"),
              TranslatableString("action", "The art-deco look for the whole song: its music font and text styles")
              ),
+    // (1.41.2, Joel 29 Nov 2026: "move it to file export") the Voice Memos export is in the File menu, under Export…
+    UiAction("starscore-voice-memos",
+             mu::context::UiCtxProjectOpened,
+             mu::context::CTX_ANY,
+             TranslatableString("action", "Export to &Voice Memos"),
+             TranslatableString("action", "Export the score you're looking at as audio and open it in Voice Memos")
+             ),
     UiAction("starscore-apply-styles",
              mu::context::UiCtxProjectOpened,
              mu::context::CTX_ANY,
