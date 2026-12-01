@@ -11,6 +11,7 @@
 
 #include <QRegularExpression>
 
+#include <QDir>
 #include <QFileInfo>
 #include <QUrl>
 #include <QDesktopServices>
@@ -316,6 +317,25 @@ QVariantList StarScoreBarModel::audioFileMenu(const QVariantMap& item) const
     menu << QVariantMap {};
     menu << QVariantMap { { "id", "audio-remove:" + id }, { "title", muse::qtrc("starscore", "Remove from this score…") }, { "enabled", true } };
     return menu;
+}
+
+void StarScoreBarModel::dropIdeas(const QVariantList& urls)
+{
+    QVariantList paths;
+    for (const QVariant& u : urls) {
+        const QString path = u.toUrl().isLocalFile() ? u.toUrl().toLocalFile() : u.toString();
+        if (QFileInfo(path).isFile()) {
+            paths << path;
+        }
+    }
+    if (paths.isEmpty()) {
+        return;
+    }
+    const RetVal<QStringList> added = starScore()->addIdeas(paths);
+    if (!added.ret) {
+        interactive()->error(muse::trc("starscore", "Couldn't add the ideas"), added.ret.text().empty() ? added.ret.toString() : added.ret.text());
+    }
+    refresh();
 }
 
 QVariantList StarScoreBarModel::readTiedSolos() const
@@ -1311,6 +1331,27 @@ void StarScoreBarModel::handleMenuItem(const QString& itemId)
                                  added.ret.text().empty() ? added.ret.toString() : added.ret.text());
         }
         refresh();
+    } else if (action == "ideas-memos") {   // (1.42.0) voice memo ideas
+        interactive()->openSync(UriQuery("musescore://starscore/voicememos"));
+        refresh();
+    } else if (action == "ideas-file") {
+        const io::paths_t picked = interactive()->selectOpeningFilesSync(
+            muse::trc("starscore", "Add ideas (recordings)"), io::path_t(QDir::homePath() + "/Downloads"),
+            { muse::trc("starscore", "Recordings") + " (*.m4a *.mp3 *.wav *.aif *.aiff *.caf *.aac *.flac *.ogg *.opus *.qta *.mp4 *.mov)" });
+        QVariantList paths;
+        for (const io::path_t& p : picked) {
+            paths << p.toQString();
+        }
+        if (!paths.isEmpty()) {
+            const RetVal<QStringList> added = starScore()->addIdeas(paths);
+            if (!added.ret) {
+                interactive()->error(muse::trc("starscore", "Couldn't add the ideas"),
+                                     added.ret.text().empty() ? added.ret.toString() : added.ret.text());
+            }
+        }
+        refresh();
+    } else if (action == "song-page") {
+        interactive()->open(UriQuery("musescore://song"));
     } else if (action == "audio-open") {
         const Ret opened = starScore()->openScoreAudio(starScore()->mainProjectPath().toQString(), arg);
         if (!opened) {

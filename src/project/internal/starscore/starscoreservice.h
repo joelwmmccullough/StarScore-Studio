@@ -116,6 +116,11 @@ struct StarScoreMediaSource {
     QString path;
     QString kind;
     QString name;
+    // (1.42.0) an idea's facts, kept with it (StarScoreMedia)
+    QString recorded;
+    double seconds = 0.0;
+    QString memoTitle;
+    QString memoId;
 };
 
 class StarScoreService : public IStarScoreService, public muse::Contextable, public muse::async::Asyncable
@@ -340,6 +345,9 @@ public:
 
     QString bandSongFolderPath() const override;
     QString songTitle() const override;
+    QJsonArray voiceMemos(QString* error) const override;
+    muse::RetVal<QStringList> addIdeas(const QVariantList& items) override;
+    muse::Ret renameMedia(const QString& mediaId, const QString& name) override;
     QString songNotes() const override;
     void setSongNotes(const QString& notes) override;
     QStringList songTags() const override;

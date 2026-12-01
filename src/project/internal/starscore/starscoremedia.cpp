@@ -25,8 +25,13 @@
 #include "starscorezip.h"
 
 #include <algorithm>
+#include <functional>
 
 #include <QDate>
+#include <QDateTime>
+#include <QLocale>
+#include <QProcess>
+#include <QStandardPaths>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -37,6 +42,7 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QTimer>
+#include <QTimeZone>
 #include <QUrl>
 
 #include "actions/actiontypes.h"
@@ -92,6 +98,18 @@ QJsonObject mediaJson(const StarScoreMedia& m)
     if (!m.soundId.isEmpty()) {
         o["soundId"] = m.soundId;
     }
+    if (!m.recorded.isEmpty()) {   // (1.42.0) an idea's facts
+        o["recorded"] = m.recorded;
+    }
+    if (m.seconds > 0) {
+        o["seconds"] = m.seconds;
+    }
+    if (!m.memoTitle.isEmpty()) {
+        o["memoTitle"] = m.memoTitle;
+    }
+    if (!m.memoId.isEmpty()) {
+        o["memoId"] = m.memoId;
+    }
     return o;
 }
 
@@ -123,6 +141,10 @@ std::vector<StarScoreMedia> readMediaList(const starscore::zip::Reader& zip)
         m.bytes = qint64(o.value("bytes").toDouble());
         m.crc = quint32(o.value("crc").toDouble());
         m.soundId = o.value("soundId").toString();
+        m.recorded = o.value("recorded").toString();
+        m.seconds = o.value("seconds").toDouble();
+        m.memoTitle = o.value("memoTitle").toString();
+        m.memoId = o.value("memoId").toString();
         if (m.id.isEmpty() || m.fileName.isEmpty()) {
             continue;
         }
@@ -458,6 +480,10 @@ static std::vector<StarScoreMedia> plannedMedia(const std::vector<StarScoreMedia
         m.id = QString("media%1").arg(n);
         ids << m.id;
         m.kind = s.kind;
+        m.recorded = s.recorded;
+        m.seconds = s.seconds;
+        m.memoTitle = s.memoTitle;
+        m.memoId = s.memoId;
         m.name = uniqueName(s.name.trimmed().isEmpty() ? fi.completeBaseName() : s.name.trimmed(), names);
         names << m.name;
         m.fileName = safeFileName(fi.fileName());
@@ -1034,6 +1060,331 @@ static void mediaTestLog(const QString& line)
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// (1.42.0) Ideas: voice memos (or any recording) kept in the song as "Idea N · Dec 1"
+// ---------------------------------------------------------------------------------------------------------------------
+
+namespace {
+//! An MP4 / M4A / MOV file's length in seconds, from its "mvhd" box (0 when it can't be read)
+double mp4Seconds(const QString& path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) {
+        return 0.0;
+    }
+    // the boxes at the top level, then inside "moov"
+    std::function<double(qint64, qint64)> walk = [&](qint64 from, qint64 to) -> double {
+        qint64 pos = from;
+        while (pos + 8 <= to) {
+            f.seek(pos);
+            const QByteArray head = f.read(16);
+            if (head.size() < 8) {
+                return 0.0;
+            }
+            auto u32 = [&](int i) {
+                return (quint32(uchar(head[i])) << 24) | (quint32(uchar(head[i + 1])) << 16) | (quint32(uchar(head[i + 2])) << 8)
+                       | quint32(uchar(head[i + 3]));
+            };
+            qint64 size = u32(0);
+            const QByteArray type = head.mid(4, 4);
+            qint64 headerSize = 8;
+            if (size == 1 && head.size() >= 16) {
+                size = (qint64(u32(8)) << 32) | u32(12);
+                headerSize = 16;
+            } else if (size == 0) {
+                size = to - pos;
+            }
+            if (size < headerSize) {
+                return 0.0;
+            }
+            if (type == "moov") {
+                return walk(pos + headerSize, pos + size);
+            }
+            if (type == "mvhd") {
+                f.seek(pos + headerSize);
+                const QByteArray b = f.read(32);
+                if (b.size() < 20) {
+                    return 0.0;
+                }
+                auto be = [&](int i, int n) {
+                    quint64 v = 0;
+                    for (int k = 0; k < n; ++k) {
+                        v = (v << 8) | uchar(b[i + k]);
+                    }
+                    return v;
+                };
+                const bool v1 = uchar(b[0]) == 1;
+                const quint64 scale = v1 ? be(20, 4) : be(12, 4);
+                const quint64 duration = v1 ? (b.size() >= 32 ? be(24, 8) : 0) : be(16, 4);
+                return scale > 0 ? double(duration) / double(scale) : 0.0;
+            }
+            pos += size;
+        }
+        return 0.0;
+    };
+    return walk(0, f.size());
+}
+
+//! A WAV file's length in seconds (0 when it can't be read)
+double wavSeconds(const QString& path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) {
+        return 0.0;
+    }
+    const QByteArray riff = f.read(12);
+    if (riff.size() < 12 || riff.left(4) != "RIFF" || riff.mid(8, 4) != "WAVE") {
+        return 0.0;
+    }
+    quint32 byteRate = 0;
+    while (!f.atEnd()) {
+        const QByteArray h = f.read(8);
+        if (h.size() < 8) {
+            break;
+        }
+        const quint32 size = quint32(uchar(h[4])) | (quint32(uchar(h[5])) << 8) | (quint32(uchar(h[6])) << 16) | (quint32(uchar(h[7])) << 24);
+        if (h.left(4) == "fmt ") {
+            const QByteArray fmt = f.read(size);
+            if (fmt.size() >= 12) {
+                byteRate = quint32(uchar(fmt[8])) | (quint32(uchar(fmt[9])) << 8) | (quint32(uchar(fmt[10])) << 16)
+                           | (quint32(uchar(fmt[11])) << 24);
+            }
+            continue;
+        }
+        if (h.left(4) == "data") {
+            return byteRate > 0 ? double(size) / byteRate : 0.0;
+        }
+        f.seek(f.pos() + size + (size & 1));
+    }
+    return 0.0;
+}
+
+double recordingSeconds(const QString& path)
+{
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    if (suffix == "wav") {
+        return wavSeconds(path);
+    }
+    if (suffix == "m4a" || suffix == "mp4" || suffix == "mov" || suffix == "m4v" || suffix == "aac" || suffix == "qta") {
+        return mp4Seconds(path);
+    }
+    return 0.0;
+}
+
+QString lengthText(double seconds)
+{
+    if (seconds <= 0) {
+        return QString();
+    }
+    const int t = int(seconds + 0.5);
+    return t >= 3600 ? QString("%1:%2:%3").arg(t / 3600).arg((t / 60) % 60, 2, 10, QChar('0')).arg(t % 60, 2, 10, QChar('0'))
+           : QString("%1:%2").arg(t / 60).arg(t % 60, 2, 10, QChar('0'));
+}
+
+//! "Dec 1", or "Dec 1, 2025" for another year
+QString shortDate(const QDateTime& when)
+{
+    const QLocale en(QLocale::English, QLocale::UnitedStates);
+    return when.date().year() == QDate::currentDate().year() ? en.toString(when.date(), "MMM d") : en.toString(when.date(), "MMM d, yyyy");
+}
+
+//! The Voice Memos recordings folders: the app's library (macOS 12 and later), then the older one. (A test can point
+//! STARSCORE_VOICEMEMOS_DIR at a folder with its own CloudRecordings.db.)
+QStringList voiceMemoFolders()
+{
+    const QString test = qEnvironmentVariable("STARSCORE_VOICEMEMOS_DIR");
+    if (!test.isEmpty()) {
+        return { test };
+    }
+    return { QDir::homePath() + "/Library/Group Containers/group.com.apple.VoiceMemos.shared/Recordings",
+             QDir::homePath() + "/Library/Application Support/com.apple.voicememos/Recordings" };
+}
+
+//! The songs ideas were added to, by memo id (so the list can say "In Suspect")
+QJsonObject filedMemos()
+{
+    return QJsonDocument::fromJson(QSettings().value("StarScore/ideas/filedMemos").toByteArray()).object();
+}
+}
+
+QJsonArray StarScoreService::voiceMemos(QString* error) const
+{
+    QJsonArray out;
+    QString dir;
+    for (const QString& d : voiceMemoFolders()) {
+        if (QFileInfo::exists(d + "/CloudRecordings.db")) {
+            dir = d;
+            break;
+        }
+    }
+    if (dir.isEmpty()) {
+        // (not there, or not readable: macOS hides another app's folder from an app without Full Disk Access)
+        const bool folderSeen = QFileInfo::exists(voiceMemoFolders().constFirst());
+        if (error) {
+            *error = folderSeen || QFileInfo::exists(QDir::homePath() + "/Library/Group Containers/group.com.apple.VoiceMemos.shared")
+                     ? QString("permission") : QString("notfound");
+        }
+        return out;
+    }
+
+    // the recordings, from Voice Memos' own list (SQLite; read with the sqlite3 macOS has, read-only)
+    QProcess sqlite;
+    const QString tool = QFileInfo::exists("/usr/bin/sqlite3") ? QString("/usr/bin/sqlite3") : QString("sqlite3");
+    sqlite.start(tool, { "-readonly", "-json", dir + "/CloudRecordings.db", "SELECT * FROM ZCLOUDRECORDING;" });
+    if (!sqlite.waitForFinished(15000) || sqlite.exitCode() != 0) {
+        const QString err = QString::fromUtf8(sqlite.readAllStandardError());
+        LOGW() << "[starscore] voice memos: sqlite3 " << err.toStdString();
+        if (error) {
+            *error = err.contains("authoriz", Qt::CaseInsensitive) || err.contains("unable to open", Qt::CaseInsensitive)
+                     || err.contains("not permitted", Qt::CaseInsensitive) ? QString("permission") : QString("unreadable");
+        }
+        return out;
+    }
+    const QJsonArray rows = QJsonDocument::fromJson(sqlite.readAllStandardOutput()).array();
+    const QJsonObject filed = filedMemos();
+    QStringList here;
+    for (const StarScoreMedia& m : m_media) {
+        if (!m.memoId.isEmpty()) {
+            here << m.memoId;
+        }
+    }
+    const QDateTime appleEpoch(QDate(2001, 1, 1), QTime(0, 0), QTimeZone::UTC);
+    std::vector<QJsonObject> list;
+    for (const QJsonValue& v : rows) {
+        const QJsonObject r = v.toObject();
+        if (!r.value("ZEVICTIONDATE").isNull() && !r.value("ZEVICTIONDATE").isUndefined()) {
+            continue;   // in Recently Deleted
+        }
+        QString file = r.value("ZPATH").toString();
+        if (file.isEmpty()) {
+            continue;
+        }
+        const QString path = QFileInfo(file).isAbsolute() ? file : dir + "/" + file;
+        QString title = r.value("ZENCRYPTEDTITLE").toString();
+        if (title.isEmpty()) {
+            title = r.value("ZCUSTOMLABELFORSORTING").toString();
+        }
+        if (title.isEmpty()) {
+            title = r.value("ZCUSTOMLABEL").toString();
+        }
+        if (title.isEmpty()) {
+            title = QFileInfo(file).completeBaseName();
+        }
+        const QDateTime when = appleEpoch.addMSecs(qint64(r.value("ZDATE").toDouble() * 1000.0)).toLocalTime();
+        const double seconds = r.value("ZDURATION").toDouble();
+        const QString id = r.value("ZUNIQUEID").toString().isEmpty() ? QFileInfo(file).fileName() : r.value("ZUNIQUEID").toString();
+        const QFileInfo fi(path);
+        const QLocale en(QLocale::English, QLocale::UnitedStates);
+        list.push_back(QJsonObject {
+            { "id", id }, { "title", title }, { "path", path }, { "recorded", when.toString(Qt::ISODate) },
+            { "when", en.toString(when, when.date().year() == QDate::currentDate().year() ? "ddd MMM d, h:mm ap" : "MMM d, yyyy, h:mm ap") },
+            { "seconds", seconds }, { "length", lengthText(seconds) },
+            { "available", fi.isFile() && fi.size() > 0 },
+            { "filedIn", here.contains(id) ? songTitle() : filed.value(id).toString() },
+            { "inThisSong", here.contains(id) } });
+    }
+    std::sort(list.begin(), list.end(), [](const QJsonObject& a, const QJsonObject& b) {
+        return a.value("recorded").toString() > b.value("recorded").toString();
+    });
+    for (const QJsonObject& o : list) {
+        out.append(o);
+    }
+    if (error) {
+        error->clear();
+    }
+    return out;
+}
+
+muse::RetVal<QStringList> StarScoreService::addIdeas(const QVariantList& items)
+{
+    if (!m_mainProject || m_workDir.isEmpty()) {
+        return RetVal<QStringList>::make_ret(Ret::Code::UnknownError, muse::trc("starscore", "Open a song first."));
+    }
+    // numbered on from the song's ideas
+    int next = 1;
+    static const QRegularExpression numbered("^Idea (\\d+)\\b");
+    for (const StarScoreMedia& m : m_media) {
+        if (m.kind == "idea") {
+            const QRegularExpressionMatch match = numbered.match(m.name);
+            next = std::max(next, (match.hasMatch() ? match.captured(1).toInt() : 0) + 1);
+        }
+    }
+    // the oldest first, so the numbers follow when they were recorded
+    struct Item {
+        MediaSource source;
+        QDateTime when;
+    };
+    std::vector<Item> list;
+    for (const QVariant& v : items) {
+        Item it;
+        if (v.typeId() == QMetaType::QString || v.typeId() == QMetaType::QUrl) {
+            const QString path = v.typeId() == QMetaType::QUrl ? v.toUrl().toLocalFile() : v.toString();
+            const QFileInfo fi(path.startsWith("file:") ? QUrl(path).toLocalFile() : path);
+            it.source.path = fi.absoluteFilePath();
+            it.when = fi.birthTime().isValid() ? fi.birthTime() : fi.lastModified();
+            it.source.seconds = recordingSeconds(it.source.path);
+        } else {
+            const QVariantMap m = v.toMap();
+            it.source.path = m.value("path").toString();
+            it.source.memoTitle = m.value("title").toString();
+            it.source.memoId = m.value("id").toString();
+            it.when = QDateTime::fromString(m.value("recorded").toString(), Qt::ISODate);
+            it.source.seconds = m.value("seconds").toDouble();
+            if (it.source.seconds <= 0) {
+                it.source.seconds = recordingSeconds(it.source.path);
+            }
+        }
+        if (!it.when.isValid()) {
+            it.when = QDateTime::currentDateTime();
+        }
+        it.source.kind = "idea";
+        it.source.recorded = it.when.toString(Qt::ISODate);
+        list.push_back(it);
+    }
+    std::stable_sort(list.begin(), list.end(), [](const Item& a, const Item& b) { return a.when < b.when; });
+    std::vector<MediaSource> sources;
+    for (Item& it : list) {
+        it.source.name = QString("Idea %1 · %2").arg(next++).arg(shortDate(it.when));
+        sources.push_back(it.source);
+    }
+    const RetVal<QStringList> added = addMediaToOpenSong(sources);
+    if (added.ret) {
+        // remembered by memo, so the Voice Memos list can say which song each one went to
+        QJsonObject filed = filedMemos();
+        const QString title = songTitle();
+        for (const StarScoreMedia& m : m_media) {
+            if (m.kind == "idea" && !m.memoId.isEmpty() && added.val.contains(m.id)) {
+                filed[m.memoId] = title;
+            }
+        }
+        QSettings().setValue("StarScore/ideas/filedMemos", QJsonDocument(filed).toJson(QJsonDocument::Compact));
+    }
+    return added;
+}
+
+muse::Ret StarScoreService::renameMedia(const QString& mediaId, const QString& name)
+{
+    auto it = std::find_if(m_media.begin(), m_media.end(), [&](const StarScoreMedia& m) { return m.id == mediaId; });
+    const QString wanted = name.trimmed();
+    if (it == m_media.end() || !m_mainProject || wanted.isEmpty()) {
+        return make_ret(Ret::Code::UnknownError);
+    }
+    if (it->name == wanted) {
+        return make_ok();
+    }
+    QStringList names;
+    for (const StarScoreMedia& m : m_media) {
+        if (m.id != mediaId) {
+            names << m.name;
+        }
+    }
+    it->name = uniqueName(wanted, names);
+    m_mainProject->markAsUnsaved();
+    m_soloLearningChanged.notify();
+    scheduleChanged();
+    return make_ok();
+}
+
 bool StarScoreService::autotestMediaStep(const QString& step)
 {
     //    mediaadd:<file>|<kind>[|<name>]   a file stored inside the open song (kind full, piano, nopiano, video, transcribe, audio)
@@ -1056,6 +1407,61 @@ bool StarScoreService::autotestMediaStep(const QString& step)
         }
         return nullptr;
     };
+    // (1.42.0) ideas
+    //    ideasmemos                        the Voice Memos list (STARSCORE_VOICEMEMOS_DIR for a test library)
+    //    ideasaddmemos[:<n>]               the newest n available memos (all) added to the open song as ideas
+    //    ideasadd:<file>[|<file>…]          files added as ideas
+    //    ideasrename:<name>|<new name>     an idea renamed
+    //    ideaslist                         the open song's ideas: name, recorded, length, memo title, memo id
+    if (step == "ideasmemos") {
+        QString error;
+        const QJsonArray list = voiceMemos(&error);
+        mediaTestLog(QString("  voice memos: %1, error '%2'").arg(list.size()).arg(error));
+        for (const QJsonValue& v : list) {
+            const QJsonObject o = v.toObject();
+            mediaTestLog(QString("    %1 | %2 | %3 | available %4 | filed '%5'").arg(o.value("title").toString(), o.value("when").toString(),
+                                                                                    o.value("length").toString())
+                        .arg(o.value("available").toBool()).arg(o.value("filedIn").toString()));
+        }
+        return true;
+    }
+    if (step.startsWith("ideasaddmemos")) {
+        const int n = step.contains(':') ? step.section(':', 1).toInt() : 1000;
+        QString error;
+        QVariantList items;
+        for (const QJsonValue& v : voiceMemos(&error)) {
+            if (items.size() < n && v.toObject().value("available").toBool() && !v.toObject().value("inThisSong").toBool()) {
+                items << v.toObject().toVariantMap();
+            }
+        }
+        const RetVal<QStringList> added = addIdeas(items);
+        mediaTestLog(QString("  ideas added from voice memos: %1 (%2)").arg(added.val.size()).arg(QString::fromStdString(added.ret.toString())));
+        return true;
+    }
+    if (step.startsWith("ideasadd:")) {
+        QVariantList paths;
+        for (const QString& p : step.mid(9).split('|')) {
+            paths << p;
+        }
+        const RetVal<QStringList> added = addIdeas(paths);
+        mediaTestLog(QString("  ideas added: %1 (%2)").arg(added.val.size()).arg(QString::fromStdString(added.ret.toString())));
+        return true;
+    }
+    if (step.startsWith("ideasrename:")) {
+        const QStringList a = step.mid(12).split('|');
+        const StarScoreMedia* m = byName(a.value(0));
+        mediaTestLog(QString("  rename '%1': %2").arg(a.value(0)).arg(m && renameMedia(m->id, a.value(1)) ? "ok" : "failed"));
+        return true;
+    }
+    if (step == "ideaslist") {
+        for (const StarScoreMedia& m : m_media) {
+            if (m.kind == "idea") {
+                mediaTestLog(QString("  idea: %1 | recorded %2 | %3 s | memo '%4' (%5) | %6 bytes").arg(m.name, m.recorded).arg(m.seconds)
+                            .arg(m.memoTitle, m.memoId).arg(m.bytes));
+            }
+        }
+        return true;
+    }
     if (step.startsWith("mediaadd:")) {
         const QStringList a = step.mid(9).split('|');
         const QString kind = a.value(1, "audio");

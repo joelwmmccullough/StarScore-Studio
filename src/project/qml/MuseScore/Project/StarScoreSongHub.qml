@@ -370,6 +370,128 @@ Rectangle {
                         }
                     }
 
+                    // ---------------- ideas: voice memos (1.42.0) ----------------
+                    // (Joel 1 Dec 2026: "drop my voice memo ideas into starscore project … with as little frustration as
+                    // possible … automatically name these voice memos when i import them") From Voice Memos (a list to tick),
+                    // a file, or files dropped here; each is named "Idea N · Dec 1" and plays right here.
+                    Card {
+                        id: ideasCard
+                        visible: hub.isStarScore
+                        title: qsTrc("starscore", "Ideas")
+                        subtitle: qsTrc("starscore", "voice memos, kept in this file")
+                        border.color: ideasDrop.containsDrag ? ui.theme.accentColor : ui.theme.strokeColor
+                        border.width: ideasDrop.containsDrag ? 2 : 1
+                        actions: [
+                            FlatButton {
+                                visible: hub.isMac
+                                enabled: hub.canAddIdeas
+                                text: qsTrc("starscore", "+ From Voice Memos")
+                                toolTipTitle: qsTrc("starscore", "Add voice memos")
+                                toolTipDescription: qsTrc("starscore", "Your voice memos, newest first: tick the ones for this song")
+                                onClicked: hub.addIdeasFromVoiceMemos()
+                            },
+                            FlatButton {
+                                enabled: hub.canAddIdeas
+                                text: hub.isMac ? qsTrc("starscore", "+ File") : qsTrc("starscore", "+ Add")
+                                toolTipTitle: qsTrc("starscore", "Add recordings as ideas")
+                                onClicked: hub.addIdeaFiles()
+                            }
+                        ]
+
+                        DropArea {
+                            id: ideasDrop
+                            parent: ideasCard
+                            anchors.fill: parent
+                            onDropped: function(drop) {
+                                if (drop.hasUrls) {
+                                    hub.dropIdeas(drop.urls)
+                                    drop.acceptProposedAction()
+                                }
+                            }
+                        }
+
+                        Repeater {
+                            model: hub.ideas
+                            delegate: ColumnLayout {
+                                id: ideaRow
+                                required property var modelData
+                                readonly property bool playing: hub.demoPlaying === modelData.path
+                                property bool renaming: false
+                                property string newName: ""
+                                Layout.fillWidth: true
+                                spacing: 0
+
+                                HubRow {
+                                    visible: !ideaRow.renaming
+                                    text: (ideaRow.playing ? "■  " : "▶  ") + ideaRow.modelData.name
+                                    detail: ideaRow.playing ? hub.demoPosition : ideaRow.modelData.detail
+                                    bold: ideaRow.playing
+                                    toolTip: qsTrc("starscore", "Click to play it")
+                                    onClicked: hub.playDemo(ideaRow.modelData.path)
+                                    buttons: [
+                                        FlatButton {
+                                            icon: IconCode.EDIT
+                                            toolTipTitle: qsTrc("starscore", "Rename")
+                                            onClicked: { ideaRow.newName = ideaRow.modelData.name; ideaRow.renaming = true }
+                                        },
+                                        FlatButton {
+                                            icon: IconCode.SAVE
+                                            toolTipTitle: qsTrc("starscore", "Save a copy…")
+                                            onClicked: hub.saveIdeaCopy(ideaRow.modelData.id)
+                                        },
+                                        FlatButton {
+                                            icon: IconCode.DELETE_TANK
+                                            toolTipTitle: qsTrc("starscore", "Remove from the song")
+                                            toolTipDescription: qsTrc("starscore", "A copy goes into the song's Version History folder")
+                                            onClicked: hub.removeIdea(ideaRow.modelData.id)
+                                        }
+                                    ]
+                                }
+                                TextInputField {
+                                    visible: ideaRow.renaming
+                                    Layout.fillWidth: true
+                                    currentText: ideaRow.modelData.name
+                                    onVisibleChanged: if (visible) { inputField.forceActiveFocus(); selectAll() }
+                                    onTextEdited: function(newTextValue) { ideaRow.newName = newTextValue }
+                                    onAccepted: {
+                                        ideaRow.renaming = false
+                                        hub.renameIdea(ideaRow.modelData.id, ideaRow.newName)
+                                    }
+                                    onEscaped: ideaRow.renaming = false
+                                }
+                                // where it is; click to go there
+                                Rectangle {
+                                    visible: ideaRow.playing
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: 8
+                                    Layout.rightMargin: 8
+                                    Layout.bottomMargin: 4
+                                    height: 6
+                                    radius: 3
+                                    color: ui.theme.strokeColor
+                                    Rectangle {
+                                        width: parent.width * hub.demoProgress
+                                        height: parent.height
+                                        radius: 3
+                                        color: ui.theme.accentColor
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: function(mouse) { hub.seekDemo(mouse.x / width) }
+                                    }
+                                }
+                            }
+                        }
+                        Empty {
+                            visible: hub.ideas.length === 0
+                            text: hub.isMac ? qsTrc("starscore", "None yet. Click “+ From Voice Memos” and tick the memos for this song, "
+                                                    + "or drop recordings here. Each is named for you (“Idea 1 · Dec 1”).")
+                                            : qsTrc("starscore", "None yet. Drop recordings here or click “+ Add”. Each is named for you "
+                                                    + "(“Idea 1 · Dec 1”).")
+                        }
+                    }
+
                     // ---------------- arrangements and sections ----------------
                     Card {
                         visible: hub.isStarScore && !hub.isSoloFile

@@ -300,6 +300,12 @@ struct StarScoreMedia
     qint64 bytes = 0;
     quint32 crc = 0;     // its zip checksum (with bytes: the same file added twice is noticed)
     QString soundId;     // a Transcribe! file: the media it was made on
+    // (1.42.0) an idea (kind "idea", a voice memo): when it was recorded (ISO date and time), how long it is, and the
+    // memo's own title and id in Voice Memos ("" for a file added another way)
+    QString recorded;
+    double seconds = 0.0;
+    QString memoTitle;
+    QString memoId;
     QString entry() const { return "StarScoreMedia/" + id + "/" + fileName; }
 };
 
@@ -653,6 +659,18 @@ public:
     virtual muse::Ret relabelScoreAudio(const QString& mediaId) = 0;
     //! (1.26.0) A copy of the open song's media saved where Joel picks
     virtual muse::Ret saveScoreAudioCopy(const QString& mediaId) = 0;
+    //! (1.42.0, Joel 1 Dec 2026: "Very very often, I create voice memos that are ideas for a certain song … drop my voice
+    //! memo ideas into starscore project … automatically name these voice memos when i import them") The Mac's Voice
+    //! Memos recordings, newest first: [{ "id", "title", "path", "recorded" (ISO), "when", "seconds", "length",
+    //! "available" (the file is on this Mac, not only in iCloud), "filedIn" (the song it was added to, or ""),
+    //! "inThisSong" }]. error gets why they can't be read ("permission": macOS needs Full Disk Access for StarScore).
+    virtual QJsonArray voiceMemos(QString* error) const = 0;
+    //! (1.42.0) Adds ideas to the open song, each named "Idea N · Dec 1" (N counting on from the song's ideas, the date
+    //! it was recorded), no questions asked: [{ "path", "title", "recorded", "seconds", "id" }] (voice memos) or plain
+    //! file paths. Returns the new ideas' ids.
+    virtual muse::RetVal<QStringList> addIdeas(const QVariantList& items) = 0;
+    //! (1.42.0) Gives the open song's media (an idea) a new name
+    virtual muse::Ret renameMedia(const QString& mediaId, const QString& name) = 0;
     //! (1.26.0) The open song's media
     virtual std::vector<StarScoreMedia> media() const = 0;
     virtual QString mediaPath(const QString& mediaId) const = 0;

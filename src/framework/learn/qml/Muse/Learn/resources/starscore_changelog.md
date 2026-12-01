@@ -4,6 +4,17 @@ StarScore Studio is built on MuseScore Studio. Newest version first. Builds befo
 
 Version numbers: the first number changes when files stop being compatible, the second for new features, the third for fixes and small changes.
 
+## 1.42.0
+- **Ideas: your voice memos, kept in the song.** The Song page has a new Ideas card.
+  - **+ From Voice Memos** (Mac) lists your voice memos, newest first, including the ones recorded on your iPhone. Tick the ones that are ideas for this song, play one first if you're not sure, and click Add. Memos you've already added to a song are hidden, so the list stays short; a checkbox shows them again, with the song each one went to.
+  - **+ File**, or drop recordings onto the Ideas card, adds any audio file the same way.
+  - **Named for you:** each idea becomes "Idea 1 · Dec 1", "Idea 2 · Dec 3"…: numbered on from the song's ideas, oldest first, with the date it was recorded. Its length, when it was recorded and the memo's own title are shown beside it.
+  - Each idea plays right on the Song page (click it; click the bar to jump). Rename, save a copy or remove it with the buttons beside it.
+  - The ideas are stored inside the .starscore, like the other recordings, and kept apart from them (they're not in Listen or the Recordings card).
+  - The StarScore panel's Audio row has an **Ideas** chip: click it to play one or add more.
+  - macOS keeps Voice Memos' recordings private: the first time, StarScore may need Full Disk Access (System Settings › Privacy & Security). The window says so and opens the setting for you.
+- **Microtonal notes are named right in the status bar.** A D with a three-quarter-tone sharp in a flat key showed as "D♭5". It now shows "D¾♯5" (quarter-tones ¼, other microtonal accidentals by name).
+
 ## 1.41.2
 - **Export to Voice Memos moved to the File menu,** right under Export… (Mac only). It's no longer in the StarScore panel's "…" menu. It still exports whichever score tab you're looking at.
 

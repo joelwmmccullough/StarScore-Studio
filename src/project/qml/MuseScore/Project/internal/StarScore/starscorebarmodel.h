@@ -118,6 +118,8 @@ public:
     //! which rows show: a tick each (the right-click menu of a row's name and of the panel, and in "…")
     QStringList hiddenRows() const;
     Q_INVOKABLE void handleMenuItem(const QString& itemId);
+    //! (1.42.0) recordings dropped on the Audio row: added to the song as ideas
+    Q_INVOKABLE void dropIdeas(const QVariantList& urls);
 
     //! Colour for a status value (0 = empty … 4 = finished)
     Q_INVOKABLE QString statusColor(int status) const;

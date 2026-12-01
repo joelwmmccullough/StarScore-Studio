@@ -2195,7 +2195,7 @@ void StarScoreService::runAutotestSteps(QStringList steps, int reportNumber)
         handled = true;
     }
     // (1.26.0) the media steps (mediaadd:, medialist …), in starscoremedia.cpp
-    if (!handled && step.startsWith("media") && autotestMediaStep(step)) {
+    if (!handled && (step.startsWith("media") || step.startsWith("ideas")) && autotestMediaStep(step)) {
         handled = true;
     }
     if (handled) {

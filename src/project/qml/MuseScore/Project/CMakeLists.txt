@@ -66,6 +66,8 @@ qt_add_qml_module(project_qml
         internal/StarScore/starscoreeditmodel.h
         internal/StarScore/songsettingsmodel.cpp
         internal/StarScore/songsettingsmodel.h
+        internal/StarScore/voicememosmodel.cpp
+        internal/StarScore/voicememosmodel.h
         internal/StarScore/copylayoutmodel.cpp
         internal/StarScore/copylayoutmodel.h
         internal/StarScore/newstarscoremodel.cpp
@@ -235,6 +237,7 @@ qt_add_qml_module(project_qml
         PracticeFlagDialog.qml
         StarScoreEditDialog.qml
         StarScoreSongSettingsDialog.qml
+        StarScoreVoiceMemosDialog.qml
         CopyLayoutDialog.qml
         NewStarScoreDialog.qml
         AddArrangementDialog.qml

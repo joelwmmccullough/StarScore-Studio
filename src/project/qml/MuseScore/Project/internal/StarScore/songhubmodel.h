@@ -51,6 +51,10 @@ class SongHubModel : public QObject, public muse::Contextable, public muse::asyn
     Q_PROPERTY(QVariantList soloKeys READ soloKeys NOTIFY changed)
     Q_PROPERTY(QVariantList references READ references NOTIFY changed)
     Q_PROPERTY(QVariantList media READ media NOTIFY changed)
+    //! (1.42.0) the song's ideas (voice memos): [{ id, name, detail, path }], and whether this Mac can list Voice Memos
+    Q_PROPERTY(QVariantList ideas READ ideas NOTIFY changed)
+    Q_PROPERTY(bool canAddIdeas READ canAddIdeas NOTIFY changed)
+    Q_PROPERTY(bool isMac READ isMac CONSTANT)
     Q_PROPERTY(QVariantList bandFolders READ bandFolders NOTIFY changed)
     Q_PROPERTY(QVariantList localFolders READ localFolders NOTIFY changed)
     Q_PROPERTY(bool foldersReady READ foldersReady NOTIFY changed)
@@ -96,6 +100,13 @@ public:
     //! a recording, video or Transcribe! file in its own app (Transcribe! pointed at the stored recording)
     Q_INVOKABLE void openMedia(const QString& mediaId);
     Q_INVOKABLE void addMedia();
+    //! (1.42.0) ideas: from Voice Memos (the picker), from files, or files dropped on the Ideas card
+    Q_INVOKABLE void addIdeasFromVoiceMemos();
+    Q_INVOKABLE void addIdeaFiles();
+    Q_INVOKABLE void dropIdeas(const QVariantList& urls);
+    Q_INVOKABLE void renameIdea(const QString& mediaId, const QString& name);
+    Q_INVOKABLE void removeIdea(const QString& mediaId);
+    Q_INVOKABLE void saveIdeaCopy(const QString& mediaId);
     Q_INVOKABLE void addReference();
     //! Practice beside the score, in "watch", "jam" or "listen"
     Q_INVOKABLE void practice(const QString& mode);
@@ -136,6 +147,16 @@ public:
     QVariantList soloKeys() const { return m_soloKeys; }
     QVariantList references() const { return m_references; }
     QVariantList media() const { return m_media; }
+    QVariantList ideas() const { return m_ideas; }
+    bool canAddIdeas() const;
+    bool isMac() const
+    {
+#ifdef Q_OS_MACOS
+        return true;
+#else
+        return false;
+#endif
+    }
     QVariantList bandFolders() const { return m_bandFolders; }
     QVariantList localFolders() const { return m_localFolders; }
     bool foldersReady() const { return m_foldersReady; }
@@ -179,6 +200,7 @@ private:
     QVariantList m_soloKeys;
     QVariantList m_references;
     QVariantList m_media;
+    QVariantList m_ideas;
     QVariantList m_bandFolders;
     QVariantList m_localFolders;
     QVariantList m_todo;

@@ -670,7 +670,8 @@ Rectangle {
                 spacing: 6
 
                 Repeater {
-                    model: barModel.audioFiles
+                    // (1.42.0: ideas have their own chip, below)
+                    model: barModel.audioFiles.filter(function(f) { return f.kind !== "idea" })
 
                     delegate: StarScoreChip {
                         required property var modelData
@@ -704,6 +705,44 @@ Rectangle {
                                    + "stored inside this score, so it's all in one file")
                     onLeftClicked: function(mouse) {
                         barModel.handleMenuItem("audio-add")
+                    }
+                }
+
+                // (1.42.0) the song's ideas (voice memos): click for the list (each plays) and to add more
+                StarScoreChip {
+                    id: ideasChip
+                    readonly property var ideas: barModel.audioFiles.filter(function(f) { return f.kind === "idea" })
+                    visible: barModel.canAddAudio || ideas.length > 0
+                    text: ideas.length > 0 ? qsTrc("starscore", "Ideas (%1)").arg(ideas.length) : qsTrc("starscore", "+ Voice memo idea")
+                    dashed: ideas.length === 0
+                    showDot: false
+                    toolTip: ideas.length > 0 ? qsTrc("starscore", "Your voice memo ideas for this song: click to play one or add more")
+                                              : qsTrc("starscore", "Add voice memos as ideas for this song; each is named for you")
+                    function ideaItems() {
+                        let items = []
+                        for (let i = ideas.length - 1; i >= 0; --i) {
+                            items.push({ "id": "audio-open:" + ideas[i].id, "title": "▶  " + ideas[i].name, "enabled": true })
+                        }
+                        if (items.length > 0) {
+                            items.push({})
+                        }
+                        if (Qt.platform.os === "osx") {
+                            items.push({ "id": "ideas-memos", "title": qsTrc("starscore", "Add from Voice Memos…"), "enabled": true })
+                        }
+                        items.push({ "id": "ideas-file", "title": qsTrc("starscore", "Add a recording…"), "enabled": true })
+                        items.push({ "id": "song-page", "title": qsTrc("starscore", "Show them on the Song page"), "enabled": ideas.length > 0 })
+                        return items
+                    }
+                    menuItemsProvider: ideaItems
+                    onLeftClicked: function(mouse) {
+                        if (ideas.length === 0) {
+                            barModel.handleMenuItem(Qt.platform.os === "osx" ? "ideas-memos" : "ideas-file")
+                        } else {
+                            ideasChip.openMenu(ideaItems(), ideaItems)
+                        }
+                    }
+                    onMenuItemChosen: function(itemId) {
+                        barModel.handleMenuItem(itemId)
                     }
                 }
 

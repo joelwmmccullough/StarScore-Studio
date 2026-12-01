@@ -902,11 +902,42 @@ int Note::tpc() const
 //   tpcUserName
 //---------------------------------------------------------
 
+// StarScore (1.42.0, Joel 1 Dec 2026: "I have a D 3/4sharp (microtonal), but in the bottom left, it's labeled as a Db") A
+// microtonal accidental doesn't change the note's spelling (its tpc stays the key's D♭), so the name is built from the
+// written letter and the accidental: "D¾♯5" (a quarter-tone ¼, three quarter-tones ¾), or "D5 (accidental's name)".
+static String starscoreMicrotonalName(int tpc, int pitch, const Accidental* acc)
+{
+    static const char16_t* letters = u"FCGDAEB";
+    const int step = (tpc - Tpc::TPC_MIN) % 7;
+    const int natural = pitch - int(tpc2alter(tpc));
+    const int octave = natural / 12 - 1;
+    const String letter = String(Char(letters[step < 0 ? step + 7 : step]));
+    const double cents = Accidental::subtype2centOffset(acc->accidentalType());
+    String sign;
+    if (muse::RealIsEqual(cents, 50.0)) {
+        sign = u"¼♯";
+    } else if (muse::RealIsEqual(cents, 150.0)) {
+        sign = u"¾♯";
+    } else if (muse::RealIsEqual(cents, -50.0)) {
+        sign = u"¼♭";
+    } else if (muse::RealIsEqual(cents, -150.0)) {
+        sign = u"¾♭";
+    }
+    if (!sign.isEmpty()) {
+        return letter + sign + String::number(octave);
+    }
+    return letter + String::number(octave) + u" (" + acc->subtypeUserName().translated() + u")";
+}
+
 String Note::tpcUserName(const bool explicitAccidental, bool full) const
 {
     String pitchName = engraving::tpcUserName(tpc(), epitch() + ottaveCapoFret(), explicitAccidental, full);
-
-    pitchName = muse::mtrc("global/pitchName", pitchName);
+    const bool microtonal = m_accidental && Accidental::isMicrotonal(m_accidental->accidentalType());
+    if (microtonal) {
+        pitchName = starscoreMicrotonalName(tpc(), epitch() + ottaveCapoFret(), m_accidental);
+    } else {
+        pitchName = muse::mtrc("global/pitchName", pitchName);
+    }
 
     if (fixed() && headGroup() == NoteHeadGroup::HEAD_SLASH) {
         // see Note::accessibleInfo(), but we return what we have
@@ -932,6 +963,9 @@ String Note::tpcUserName(const bool explicitAccidental, bool full) const
     if (!concertPitch() && transposition()) {
         String soundingPitch = engraving::tpcUserName(tpc1(), ppitch(), explicitAccidental);
         soundingPitch = muse::mtrc("global/pitchName", soundingPitch);
+        if (microtonal) {
+            soundingPitch = starscoreMicrotonalName(tpc1(), ppitch(), m_accidental);
+        }
         return muse::mtrc("engraving", "%1 (sounding as %2%3)").arg(pitchName, soundingPitch, pitchOffset);
     }
     return pitchName + pitchOffset;

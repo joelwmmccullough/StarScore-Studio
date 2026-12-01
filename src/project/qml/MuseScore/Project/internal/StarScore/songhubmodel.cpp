@@ -213,6 +213,7 @@ void SongHubModel::refresh()
     m_soloKeys.clear();
     m_references.clear();
     m_media.clear();
+    m_ideas.clear();
     m_todo.clear();
     m_title.clear();
     m_facts.clear();
@@ -367,6 +368,24 @@ void SongHubModel::refresh()
         m_references << QVariantMap { { "id", r.id }, { "name", r.name }, { "instrument", r.instrument } };
     }
     for (const StarScoreMedia& m : ss->media()) {
+        if (m.kind == "idea") {   // (1.42.0) ideas have their own card: newest first, "1:12 · recorded Dec 1 at 9:41 PM · “Memo title”"
+            const QDateTime when = QDateTime::fromString(m.recorded, Qt::ISODate);
+            const QLocale en(QLocale::English, QLocale::UnitedStates);
+            QStringList detail;
+            if (m.seconds > 0) {
+                const int t = int(m.seconds + 0.5);
+                detail << QString("%1:%2").arg(t / 60).arg(t % 60, 2, 10, QChar('0'));
+            }
+            if (when.isValid()) {
+                detail << muse::qtrc("starscore", "recorded %1").arg(en.toString(when, "MMM d, yyyy 'at' h:mm ap"));
+            }
+            if (!m.memoTitle.isEmpty()) {
+                detail << QString::fromUtf8("“%1”").arg(m.memoTitle);
+            }
+            m_ideas.prepend(QVariantMap { { "id", m.id }, { "name", m.name }, { "detail", detail.join(QString::fromUtf8(" · ")) },
+                                          { "path", ss->mediaPath(m.id) } });
+            continue;
+        }
         m_media << QVariantMap { { "id", m.id }, { "name", m.name }, { "kind", m.kind }, { "kindTitle", kindTitle(m.kind) },
                                  { "fileName", m.fileName }, { "size", sizeText(m.bytes) } };
     }
@@ -625,6 +644,92 @@ void SongHubModel::addMedia()
             interactive()->error(muse::trc("starscore", "Couldn't add it"), ret.ret.toString());
         }
         refresh();
+    }
+}
+
+bool SongHubModel::canAddIdeas() const
+{
+    // the open song's own page (a song shown from Home isn't open: open it first)
+    return starScore() && !m_filePath.isEmpty() && starScore()->mainProjectPath().toQString() == m_filePath;
+}
+
+void SongHubModel::addIdeasFromVoiceMemos()
+{
+    if (!interactive() || !canAddIdeas()) {
+        return;
+    }
+    stopDemo();
+    interactive()->openSync(muse::UriQuery("musescore://starscore/voicememos"));
+    refresh();
+}
+
+void SongHubModel::addIdeaFiles()
+{
+    if (!interactive() || !canAddIdeas()) {
+        return;
+    }
+    const muse::io::paths_t picked = interactive()->selectOpeningFilesSync(
+        muse::trc("starscore", "Add ideas (recordings)"), muse::io::path_t(QDir::homePath() + "/Downloads"),
+        { muse::trc("starscore", "Recordings") + " (*.m4a *.mp3 *.wav *.aif *.aiff *.caf *.aac *.flac *.ogg *.opus *.qta *.mp4 *.mov)" });
+    QVariantList paths;
+    for (const muse::io::path_t& p : picked) {
+        paths << p.toQString();
+    }
+    dropIdeas(paths);
+}
+
+void SongHubModel::dropIdeas(const QVariantList& urls)
+{
+    if (!canAddIdeas() || urls.isEmpty()) {
+        return;
+    }
+    QVariantList paths;
+    for (const QVariant& u : urls) {
+        const QString s = u.typeId() == QMetaType::QUrl ? u.toUrl().toLocalFile() : u.toString();
+        const QString path = s.startsWith("file:") ? QUrl(s).toLocalFile() : s;
+        if (QFileInfo(path).isFile()) {
+            paths << path;
+        }
+    }
+    if (paths.isEmpty()) {
+        return;
+    }
+    stopDemo();
+    const muse::RetVal<QStringList> added = starScore()->addIdeas(paths);
+    if (!added.ret && interactive()) {
+        interactive()->error(muse::trc("starscore", "Couldn't add the ideas"),
+                             added.ret.text().empty() ? added.ret.toString() : added.ret.text());
+    }
+    refresh();
+}
+
+void SongHubModel::renameIdea(const QString& mediaId, const QString& name)
+{
+    if (starScore() && starScore()->renameMedia(mediaId, name)) {
+        refresh();
+    }
+}
+
+void SongHubModel::removeIdea(const QString& mediaId)
+{
+    if (!starScore()) {
+        return;
+    }
+    stopDemo();
+    const muse::Ret removed = starScore()->removeScoreAudio(mediaId);
+    if (!removed && interactive()) {
+        interactive()->error(muse::trc("starscore", "Couldn't remove it"), removed.text().empty() ? removed.toString() : removed.text());
+    }
+    refresh();
+}
+
+void SongHubModel::saveIdeaCopy(const QString& mediaId)
+{
+    if (starScore()) {
+        const muse::Ret saved = starScore()->saveScoreAudioCopy(mediaId);
+        if (!saved && interactive()) {
+            interactive()->error(muse::trc("starscore", "Couldn't save the copy"), saved.text().empty() ? saved.toString() : saved.text());
+        }
     }
 }
 
