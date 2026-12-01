@@ -120,6 +120,7 @@ StyledDialogView {
                     }
 
                     FlatButton {
+                        Layout.preferredWidth: 32
                         enabled: modelData.available
                         text: isPlaying ? "■" : "▶"
                         toolTipTitle: isPlaying ? qsTrc("starscore", "Stop") : qsTrc("starscore", "Play it")
@@ -172,8 +173,9 @@ StyledDialogView {
             FlatButton {
                 accentButton: true
                 enabled: memosModel.selectedCount > 0
-                text: memosModel.selectedCount === 1 ? qsTrc("starscore", "Add 1 idea")
-                                                     : qsTrc("starscore", "Add %1 ideas").arg(memosModel.selectedCount)
+                text: memosModel.selectedCount === 0 ? qsTrc("starscore", "Add")
+                      : memosModel.selectedCount === 1 ? qsTrc("starscore", "Add 1 idea")
+                      : qsTrc("starscore", "Add %1 ideas").arg(memosModel.selectedCount)
                 onClicked: {
                     if (memosModel.add()) {
                         root.ret = { "errcode": 0 }
